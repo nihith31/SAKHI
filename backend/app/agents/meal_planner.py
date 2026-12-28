@@ -59,7 +59,7 @@ class MealPlannerAgent:
         messages = [{"role": "user", "content": prompt}]
 
         try:
-            raw_response = await ai_service.chat(messages, system_prompt=system_prompt, model=settings.NVIDIA_MODEL_PLANNER)
+            raw_response = await ai_service.chat(messages, system_prompt=system_prompt, model=settings.PLANNER_MODEL)
         except Exception as connection_error:
             # AI model is offline or unreachable — return the curated fallback plan
             print(f"[meal_planner] AI unavailable ({connection_error}), returning fallback plan.")
@@ -138,7 +138,7 @@ class MealPlannerAgent:
 
         messages = [{"role": "user", "content": prompt}]
         try:
-            raw_response = await ai_service.chat(messages, model=settings.NVIDIA_MODEL_PLANNER)
+            raw_response = await ai_service.chat(messages, model=settings.PLANNER_MODEL)
             return raw_response.strip().replace('"', '')
         except Exception as e:
             print(f"[meal_planner] AI swap failed ({e}), returning default fallback.")

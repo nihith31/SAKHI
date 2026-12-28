@@ -1,19 +1,19 @@
-import io
+import base64
+import logging
 import tempfile
 import os
+
+import httpx
 
 from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
 from fastapi.responses import JSONResponse
 
+from app.config import settings
 from app.services.auth import get_current_user
 
-# Graceful imports
-try:
-    import speech_recognition as sr
-    SR_AVAILABLE = True
-except ImportError:
-    SR_AVAILABLE = False
+log = logging.getLogger("sakhi.audio")
 
+# Graceful imports
 try:
     import av
     AV_AVAILABLE = True
@@ -84,10 +84,7 @@ def convert_to_wav_bytes(audio_bytes: bytes, filename: str) -> bytes:
 
     except Exception as e:
         # Gracefully fall back to raw bytes; SpeechRecognition will try its best
-        error_msg = f"[audio] PyAV conversion failed ({e}), falling back to raw bytes."
-        print(error_msg)
-        with open("transcribe_debug.log", "a", encoding="utf-8") as f:
-            f.write(error_msg + "\n")
+        log.warning("PyAV conversion failed (%s), falling back to raw bytes.", e)
         return audio_bytes
     finally:
         for path in [tmp_in_path, tmp_out_path]:
@@ -98,6 +95,32 @@ def convert_to_wav_bytes(audio_bytes: bytes, filename: str) -> bytes:
                     pass
 
 
+LANGUAGE_NAMES = {"en": "English", "hi": "Hindi", "te": "Telugu"}
+
+
+def _transcribe_with_gemini(wav_bytes: bytes, language: str) -> str:
+    """Sends audio to Gemini's speech-to-text model and returns the transcript."""
+    lang_name = LANGUAGE_NAMES.get((language or "en-IN").split("-")[0].lower(), "English")
+    payload = {
+        "contents": [{
+            "parts": [
+                {"text": f"Transcribe this audio exactly as spoken. The speaker is most likely speaking {lang_name}. "
+                         f"Write {lang_name} in its native script. Output only the transcript, nothing else."},
+                {"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(wav_bytes).decode()}},
+            ]
+        }]
+    }
+    resp = httpx.post(
+        f"{settings.GEMINI_NATIVE_URL}/models/{settings.STT_MODEL}:generateContent",
+        headers={"x-goog-api-key": settings.GEMINI_API_KEY},
+        json=payload,
+        timeout=60,
+    )
+    resp.raise_for_status()
+    parts = resp.json()["candidates"][0]["content"]["parts"]
+    return " ".join(p.get("text", "") for p in parts).strip()
+
+
 @router.post("/transcribe")
 async def transcribe_audio(
     file: UploadFile = File(...),
@@ -106,51 +129,39 @@ async def transcribe_audio(
 ):
     """
     Accepts an audio file (any format supported by PyAV: m4a, aac, mp4, wav, webm, etc.)
-    and returns the Google Speech Recognition transcription as plain text.
+    and returns its transcription using Gemini speech-to-text.
 
     Query params:
-      - language: BCP-47 language tag for transcription (default: en-IN).
+      - language: BCP-47 language tag hint (default: en-IN).
                   Supported: en-IN, hi-IN, te-IN
     """
-    if not SR_AVAILABLE:
-        raise HTTPException(
-            status_code=503,
-            detail="SpeechRecognition library not installed on the server."
-        )
+    if not settings.GEMINI_API_KEY:
+        raise HTTPException(status_code=503, detail="Voice input is not configured on the server.")
 
     try:
         audio_bytes = await file.read()
         filename = file.filename or "recording.audio"
-        print(f"\n[Audio API] Received file: {filename}, size: {len(audio_bytes)} bytes, content_type: {file.content_type}")
+        log.info("Received audio: %s, %d bytes, %s", filename, len(audio_bytes), file.content_type)
 
         wav_bytes = convert_to_wav_bytes(audio_bytes, filename)
+        text = _transcribe_with_gemini(wav_bytes, language)
 
-        recognizer = sr.Recognizer()
-        audio_file = io.BytesIO(wav_bytes)
-
-        with sr.AudioFile(audio_file) as source:
-            audio_data = recognizer.record(source)
-
-        text = recognizer.recognize_google(audio_data, language=language)
+        if not text:
+            return JSONResponse(
+                status_code=200,
+                content={"transcription": "", "error": "Could not understand audio. Please speak clearly."},
+            )
         return JSONResponse(content={"transcription": text, "language": language})
 
-    except sr.UnknownValueError as e:
-        with open("transcribe_debug.log", "a", encoding="utf-8") as f:
-            f.write(f"UnknownValueError: {str(e)}\n")
-        return JSONResponse(
-            status_code=200,
-            content={"transcription": "", "error": "Could not understand audio. Please speak clearly."}
-        )
-    except sr.RequestError as e:
-        with open("transcribe_debug.log", "a", encoding="utf-8") as f:
-            f.write(f"RequestError: {str(e)}\n")
-        raise HTTPException(
-            status_code=503,
-            detail=f"Google Speech Recognition API error: {e}"
-        )
-    except Exception as e:
-        import traceback
-        error_msg = f"Exception in transcribe_audio: {str(e)}\n{traceback.format_exc()}"
-        with open("transcribe_debug.log", "a", encoding="utf-8") as f:
-            f.write(error_msg + "\n" + "="*50 + "\n")
-        raise HTTPException(status_code=500, detail=f"Transcription error: {str(e)}")
+    except httpx.HTTPStatusError as e:
+        status = e.response.status_code
+        log.error("Gemini transcription failed: HTTP %s", status)
+        if status == 429:
+            raise HTTPException(status_code=429, detail="Voice input is busy right now. Please try again in a minute or type your message.")
+        raise HTTPException(status_code=503, detail="Voice input is temporarily unavailable. Please type your message.")
+    except httpx.HTTPError as e:
+        log.error("Gemini transcription network error: %s", type(e).__name__)
+        raise HTTPException(status_code=503, detail="Voice input is temporarily unavailable. Please type your message.")
+    except Exception:
+        log.exception("Unexpected error while transcribing audio")
+        raise HTTPException(status_code=500, detail="Transcription error. Please try again.")

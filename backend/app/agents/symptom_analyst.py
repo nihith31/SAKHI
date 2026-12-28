@@ -67,7 +67,7 @@ class SymptomAnalyst:
         )
 
         messages = [{"role": "user", "content": prompt}]
-        response = await ai_service.chat(messages, system_prompt=system_prompt, model=settings.NVIDIA_MODEL_CHAT)
+        response = await ai_service.chat(messages, system_prompt=system_prompt, model=settings.CHAT_MODEL)
         return response
 
 symptom_analyst = SymptomAnalyst()

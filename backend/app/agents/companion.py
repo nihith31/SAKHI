@@ -58,7 +58,7 @@ class CompanionAgent:
         messages.append({"role": "user", "content": message})
 
         # Run model inference
-        response = await ai_service.chat(messages, system_prompt=system_prompt, model=settings.NVIDIA_MODEL_CHAT)
+        response = await ai_service.chat(messages, system_prompt=system_prompt, model=settings.CHAT_MODEL)
 
         # Programmatically sanitize raw markdown formatting symbols
         cleaned_response = response.replace("**", "").replace("__", "")

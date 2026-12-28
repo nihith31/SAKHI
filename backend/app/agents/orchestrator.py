@@ -20,7 +20,7 @@ class Orchestrator:
         messages = [
             {"role": "user", "content": f"Classify this message: '{message}'"}
         ]
-        decision = await ai_service.chat(messages, system_prompt=self.system_prompt, model=settings.NVIDIA_MODEL_CHAT)
+        decision = await ai_service.chat(messages, system_prompt=self.system_prompt, model=settings.CHAT_MODEL)
         decision = decision.strip().lower()
         
         # Guard sanitization to guarantee valid routing

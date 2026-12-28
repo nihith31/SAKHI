@@ -68,7 +68,7 @@ class LabAnalyzerAgent:
         )
 
         messages = [{"role": "user", "content": prompt}]
-        raw_response = await ai_service.chat(messages, system_prompt=system_prompt, model=settings.NVIDIA_MODEL_PLANNER)
+        raw_response = await ai_service.chat(messages, system_prompt=system_prompt, model=settings.PLANNER_MODEL)
 
         # Clean any markdown formatting
         cleaned = raw_response.strip()

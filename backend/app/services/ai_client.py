@@ -1,73 +1,79 @@
+import logging
+
 from openai import AsyncOpenAI
 from app.config import settings
+
+log = logging.getLogger("sakhi.ai")
+
+# Shown to the user instead of raw provider errors (which can name models/keys).
+BUSY_MESSAGE = (
+    "Sakhi is a little busy right now. Please try again in a few minutes. 🌸"
+)
 
 
 class AIService:
     """
-    Service wrapper that handles connection to the NVIDIA API Catalog
-    using the OpenAI-compatible endpoint format.
+    Chat completions through Google Gemini's OpenAI-compatible endpoint, with an
+    automatic fallback to the NVIDIA API Catalog when Gemini errors or its free
+    quota is exhausted (HTTP 429).
     """
+
     def __init__(self):
-        # We use standard AsyncOpenAI client pointing to NVIDIA endpoints
         self.client = AsyncOpenAI(
-            base_url="https://integrate.api.nvidia.com/v1",
-            api_key=settings.NVIDIA_API_KEY
+            base_url=settings.GEMINI_BASE_URL,
+            api_key=settings.GEMINI_API_KEY or "unset",
+            timeout=60,
+            max_retries=1,
         )
-        # Default fallback model
-        self.default_model = settings.NVIDIA_MODEL_CHAT
+        self.fallback_client = AsyncOpenAI(
+            base_url=settings.NVIDIA_BASE_URL,
+            api_key=settings.NVIDIA_API_KEY or "unset",
+            timeout=60,
+            max_retries=0,
+        )
+        self.default_model = settings.CHAT_MODEL
+
+    @property
+    def fallback_enabled(self) -> bool:
+        return bool(settings.NVIDIA_API_KEY) and bool(settings.FALLBACK_MODEL)
+
+    async def _complete(self, client, model: str, messages: list) -> str:
+        completion = await client.chat.completions.create(
+            model=model,
+            messages=messages,
+            temperature=0.2,
+            top_p=0.7,
+            max_tokens=1024,
+        )
+        return completion.choices[0].message.content or ""
 
     async def chat(self, messages: list, system_prompt: str = None, model: str = None) -> str:
         """
-        Sends a conversation history to the NVIDIA API Catalog.
-        Supports model parameter routing (e.g. 8B for chat, 70B for planner).
+        Sends a conversation to the primary model; on any failure tries the
+        fallback provider once. Never raises and never leaks provider details:
+        on total failure it returns a short friendly message.
         """
         selected_model = model or self.default_model
         formatted_messages = []
-
         if system_prompt:
-            formatted_messages.append({
-                "role": "system",
-                "content": system_prompt
-            })
-
+            formatted_messages.append({"role": "system", "content": system_prompt})
         formatted_messages.extend(messages)
 
         try:
-            # NVIDIA API Catalog endpoints use OpenAI format
-            completion = await self.client.chat.completions.create(
-                model=selected_model,
-                messages=formatted_messages,
-                temperature=0.2,
-                top_p=0.7,
-                max_tokens=1024
-            )
-            content = completion.choices[0].message.content
-            return content if content else ""
+            return await self._complete(self.client, selected_model, formatted_messages)
         except Exception as e:
-            return (
-                f"Error communicating with NVIDIA API Catalog ({selected_model}): {str(e)}. "
-                f"Please check your NVIDIA_API_KEY and model settings."
-            )
+            log.warning("Primary model %s failed (%s: %s)", selected_model, type(e).__name__, e)
 
-    async def is_ready(self) -> bool:
-        """
-        Validates connection to NVIDIA API Catalog by sending a lightweight ping request.
-        """
-        # If key is empty or still has placeholder prefix, client is not ready
-        if not settings.NVIDIA_API_KEY or "YOUR_NVIDIA_API_KEY" in settings.NVIDIA_API_KEY:
-            return False
-        try:
-            await self.client.chat.completions.create(
-                model=self.default_model,
-                messages=[{"role": "user", "content": "ping"}],
-                max_tokens=1
-            )
-            return True
-        except Exception:
-            return False
+        if self.fallback_enabled:
+            try:
+                return await self._complete(
+                    self.fallback_client, settings.FALLBACK_MODEL, formatted_messages
+                )
+            except Exception as e:
+                log.error("Fallback model %s failed (%s: %s)", settings.FALLBACK_MODEL, type(e).__name__, e)
+
+        return BUSY_MESSAGE
 
 
 # Keep the instance name same to prevent breaking imports in agent files
 ai_service = AIService()
-
-

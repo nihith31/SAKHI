@@ -26,14 +26,14 @@ client = TestClient(app)
 class TestNewFeatures(unittest.TestCase):
 
     def test_health_check(self):
-        """Test health check route returns correct NVIDIA LLM config"""
+        """Test health check route returns correct LLM config"""
         print("\n--- Testing Health Check End-point ---")
         response = client.get("/health")
         self.assertEqual(response.status_code, 200)
         data = response.json()
         print("Health Check Response:", data)
         self.assertEqual(data["status"], "healthy")
-        self.assertTrue("NVIDIA" in data["ai_agent_engine"])
+        self.assertTrue("Gemini" in data["ai_agent_engine"])
 
     @patch("app.routers.notifications.supabase_admin")
     def test_register_push_token(self, mock_supabase_admin):

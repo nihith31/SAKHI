@@ -10,7 +10,7 @@ from app.routers.notifications import router as notifications_router
 
 app = FastAPI(
     title="Sakhi Backend API",
-    description="Multi-agent backend running Llama-3.1 models via NVIDIA API, backed by Supabase.",
+    description="Multi-agent backend running Google Gemini models (NVIDIA fallback), backed by Supabase.",
     version="1.0.0"
 )
 
@@ -43,12 +43,11 @@ def read_root():
 async def health_check():
     # Public endpoint: must stay cheap. It only inspects local config and
     # never calls the NVIDIA API (that would let anyone burn the quota).
-    key = settings.NVIDIA_API_KEY
-    ai_configured = bool(key) and "YOUR_NVIDIA_API_KEY" not in key
     return {
         "status": "healthy",
         "database": "Supabase configured",
-        "ai_agent_engine": f"NVIDIA (Chat: {settings.NVIDIA_MODEL_CHAT} | Planner: {settings.NVIDIA_MODEL_PLANNER})",
-        "ai_configured": ai_configured
+        "ai_agent_engine": f"Gemini (Chat: {settings.CHAT_MODEL} | Planner: {settings.PLANNER_MODEL})",
+        "ai_configured": bool(settings.GEMINI_API_KEY),
+        "fallback_configured": bool(settings.NVIDIA_API_KEY)
     }
 

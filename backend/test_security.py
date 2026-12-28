@@ -84,14 +84,20 @@ class TestHealthIsCheap(unittest.TestCase):
 
     def test_health_makes_no_ai_call(self):
         from app.services import ai_client
+        from app.services.embeddings import embedding_service
 
         client = TestClient(app)
-        with patch.object(ai_client.ai_service.client.chat.completions, "create") as mock_create:
+        svc = ai_client.ai_service
+        with patch.object(svc.client.chat.completions, "create") as primary, \
+             patch.object(svc.fallback_client.chat.completions, "create") as fallback, \
+             patch.object(embedding_service, "_http") as http:
             r = client.get("/health")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["status"], "healthy")
         self.assertIn("ai_configured", r.json())
-        mock_create.assert_not_called()
+        primary.assert_not_called()
+        fallback.assert_not_called()
+        http.assert_not_called()
 
 
 class TestCors(unittest.TestCase):
