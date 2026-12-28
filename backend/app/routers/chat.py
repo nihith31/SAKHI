@@ -1,4 +1,5 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
+from app.services.auth import get_current_user
 from app.schemas.chat import ChatRequestSchema, ChatResponseSchema
 from app.agents.orchestrator import orchestrator
 from app.agents.companion import companion_agent
@@ -9,7 +10,7 @@ router = APIRouter(
 )
 
 @router.post("", response_model=ChatResponseSchema)
-async def chat_endpoint(request: ChatRequestSchema):
+async def chat_endpoint(request: ChatRequestSchema, current_user=Depends(get_current_user)):
     try:
         # 1. Route message using Orchestrator
         agent_type = await orchestrator.route(request.message)

@@ -18,11 +18,12 @@ app = FastAPI(
 
 
 
-# Set up CORS to allow connections from local development mobile setups (Expo)
+# CORS: only the listed browser origins. Auth uses a Bearer header, not
+# cookies, so credentials stay off (wildcard + credentials is also invalid).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=[o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

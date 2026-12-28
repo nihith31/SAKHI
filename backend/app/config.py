@@ -10,6 +10,13 @@ class Settings(BaseSettings):
     NVIDIA_MODEL_CHAT: str = os.getenv("NVIDIA_MODEL_CHAT", "meta/llama-3.1-8b-instruct")
     NVIDIA_MODEL_PLANNER: str = os.getenv("NVIDIA_MODEL_PLANNER", "meta/llama-3.1-70b-instruct")
     
+    # Comma-separated browser origins allowed by CORS. The native app is not
+    # subject to CORS; this only matters for the website and Expo web/dev.
+    CORS_ORIGINS: str = os.getenv(
+        "CORS_ORIGINS",
+        "https://trysakhiai.vercel.app,http://localhost:8081,http://localhost:19006",
+    )
+
     PORT: int = int(os.getenv("PORT", "8000"))
     HOST: str = os.getenv("HOST", "0.0.0.0")
 

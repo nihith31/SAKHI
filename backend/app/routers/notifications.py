@@ -9,9 +9,11 @@ router = APIRouter(prefix="/api/notifications", tags=["notifications"])
 
 
 class SendNotificationRequest(BaseModel):
+    # Notifications can only be sent to the authenticated user themselves.
+    # (No user_id field: letting callers pick a target would let any
+    # logged-in user push messages to every other user.)
     title: str
     body: str
-    user_id: Optional[str] = None  # If None, sends to the authenticated user
 
 
 class RegisterTokenRequest(BaseModel):
@@ -68,10 +70,10 @@ async def send_notification(
     current_user=Depends(get_current_user),
 ):
     """
-    Sends a push notification to a specific user (or to the authenticated user).
+    Sends a push notification to the authenticated user only.
     Fetches the push token from the profiles table and calls Expo Push API.
     """
-    target_user_id = req.user_id or current_user.id
+    target_user_id = current_user.id
 
     try:
         # Fetch the push token from the profile

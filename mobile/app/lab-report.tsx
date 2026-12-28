@@ -19,6 +19,7 @@ const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://sakhiai.up.railway.a
 interface LabReport {
   id: string;
   file_url: string;
+  signed_url?: string | null; // short-lived link to the (private) file; expires in 1 hour
   report_date: string;
   ai_analysis: string | null;
   extracted_values: any | null;

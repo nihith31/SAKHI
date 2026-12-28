@@ -6,7 +6,42 @@ from app.services.ocr_service import ocr_service
 from app.agents.lab_analyzer import lab_analyzer
 from pydantic import BaseModel
 from datetime import date as date_type
+from urllib.parse import unquote
+import os
+import re
 import uuid
+
+BUCKET = "lab-reports"
+SIGNED_URL_TTL_SECONDS = 3600  # links to a report expire after 1 hour
+
+
+def _storage_path(stored: str) -> str:
+    """
+    The `file_url` column now holds a bare storage path ("<user_id>/<file>").
+    Older rows hold a full public URL; this accepts both.
+    """
+    if f"/{BUCKET}/" in stored:
+        stored = stored.split(f"/{BUCKET}/", 1)[1]
+    return unquote(stored.split("?")[0])
+
+
+def _signed_url(stored: Optional[str]) -> Optional[str]:
+    """Short-lived link to a private report file, or None if it can't be made."""
+    if not stored:
+        return None
+    try:
+        res = supabase_admin.storage.from_(BUCKET).create_signed_url(
+            _storage_path(stored), SIGNED_URL_TTL_SECONDS
+        )
+        return res.get("signedURL") or res.get("signedUrl")
+    except Exception as e:
+        print(f"[lab-reports] Could not create signed URL: {e}")
+        return None
+
+
+def _with_signed_url(report: dict) -> dict:
+    return {**report, "signed_url": _signed_url(report.get("file_url"))}
+
 
 router = APIRouter(
     prefix="/api/lab-reports",
@@ -49,15 +84,17 @@ async def upload_lab_report(
 
     try:
         # 1. Upload to Supabase Storage
-        storage_path = f"{current_user.id}/{uuid.uuid4()}_{file.filename}"
-        storage_response = supabase_admin.storage.from_("lab-reports").upload(
+        # Sanitize the client-supplied filename so it can't alter the path
+        safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(file.filename or "report"))[:100]
+        storage_path = f"{current_user.id}/{uuid.uuid4()}_{safe_name}"
+        supabase_admin.storage.from_(BUCKET).upload(
             path=storage_path,
             file=file_bytes,
             file_options={"content-type": content_type}
         )
 
-        # Get public URL
-        file_url = supabase_admin.storage.from_("lab-reports").get_public_url(storage_path)
+        # The bucket is private: store the path, hand out signed URLs on read
+        file_url = storage_path
 
         # 2. Extract text via OCR
         extracted_text = ocr_service.extract_text(file_bytes, file.filename or "report")
@@ -93,6 +130,7 @@ async def upload_lab_report(
         return {
             "report_id": report_id,
             "file_url": file_url,
+            "signed_url": _signed_url(file_url),
             "status": "uploaded",
             "message": "Lab report uploaded successfully. AI analysis is running in the background."
         }
@@ -136,12 +174,12 @@ async def analyze_existing_report(report_id: str, current_user=Depends(get_curre
 
         # Download file from storage and re-extract text
         file_url: str = report.get("file_url", "")
-        # Extract filename from URL for format detection
-        filename = file_url.split("/")[-1] if "/" in file_url else "report.pdf"
+        # Extract filename from the path for format detection
+        storage_path = _storage_path(file_url)
+        filename = storage_path.split("/")[-1] if "/" in storage_path else "report.pdf"
 
         # Fetch raw file bytes from Supabase storage
-        storage_path = "/".join(file_url.split("/")[-2:])  # user_id/filename
-        file_bytes_resp = supabase_admin.storage.from_("lab-reports").download(storage_path)
+        file_bytes_resp = supabase_admin.storage.from_(BUCKET).download(storage_path)
 
         if not file_bytes_resp:
             raise HTTPException(status_code=500, detail="Could not retrieve report file from storage.")
@@ -172,7 +210,7 @@ async def get_lab_reports(current_user=Depends(get_current_user)):
             .eq("user_id", current_user.id)\
             .order("created_at", desc=True)\
             .execute()
-        return {"reports": response.data}
+        return {"reports": [_with_signed_url(r) for r in response.data]}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -189,7 +227,7 @@ async def get_lab_report(report_id: str, current_user=Depends(get_current_user))
             .execute()
         if not response.data:
             raise HTTPException(status_code=404, detail="Lab report not found.")
-        return {"report": response.data}
+        return {"report": _with_signed_url(response.data)}
     except HTTPException:
         raise
     except Exception as e:
@@ -246,8 +284,7 @@ async def delete_lab_report(report_id: str, current_user=Depends(get_current_use
         # 3. Delete from storage
         if file_url:
             try:
-                storage_path = "/".join(file_url.split("/")[-2:])  # user_id/filename
-                supabase_admin.storage.from_("lab-reports").remove(storage_path)
+                supabase_admin.storage.from_(BUCKET).remove([_storage_path(file_url)])
             except Exception as se:
                 print(f"Error deleting file from storage: {se}")
                 
