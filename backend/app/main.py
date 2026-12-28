@@ -1,7 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
-from app.services.ai_client import ai_service
 from app.routers.chat import router as chat_router
 from app.routers.tracker import router as tracker_router
 from app.routers.nutrition import router as nutrition_router
@@ -42,11 +41,14 @@ def read_root():
 
 @app.get("/health")
 async def health_check():
-    ai_ready = await ai_service.is_ready()
+    # Public endpoint: must stay cheap. It only inspects local config and
+    # never calls the NVIDIA API (that would let anyone burn the quota).
+    key = settings.NVIDIA_API_KEY
+    ai_configured = bool(key) and "YOUR_NVIDIA_API_KEY" not in key
     return {
         "status": "healthy",
         "database": "Supabase configured",
         "ai_agent_engine": f"NVIDIA (Chat: {settings.NVIDIA_MODEL_CHAT} | Planner: {settings.NVIDIA_MODEL_PLANNER})",
-        "ai_ready": ai_ready
+        "ai_configured": ai_configured
     }
 

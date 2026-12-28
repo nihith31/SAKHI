@@ -209,6 +209,7 @@ export default function ChatScreen() {
       } as any);
 
       const language = getSpeechLanguage(i18n.language);
+      const { data: { session } } = await supabase.auth.getSession();
       const response = await fetch(
         `${API_URL}/api/audio/transcribe?language=${language}`,
         {
@@ -216,6 +217,7 @@ export default function ChatScreen() {
           body: formData,
           headers: {
             'Accept': 'application/json',
+            Authorization: `Bearer ${session?.access_token || ''}`,
           },
         }
       );

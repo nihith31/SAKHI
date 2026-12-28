@@ -2,8 +2,10 @@ import io
 import tempfile
 import os
 
-from fastapi import APIRouter, UploadFile, File, HTTPException
+from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
 from fastapi.responses import JSONResponse
+
+from app.services.auth import get_current_user
 
 # Graceful imports
 try:
@@ -97,7 +99,11 @@ def convert_to_wav_bytes(audio_bytes: bytes, filename: str) -> bytes:
 
 
 @router.post("/transcribe")
-async def transcribe_audio(file: UploadFile = File(...), language: str = "en-IN"):
+async def transcribe_audio(
+    file: UploadFile = File(...),
+    language: str = "en-IN",
+    current_user=Depends(get_current_user),
+):
     """
     Accepts an audio file (any format supported by PyAV: m4a, aac, mp4, wav, webm, etc.)
     and returns the Google Speech Recognition transcription as plain text.

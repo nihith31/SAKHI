@@ -33,6 +33,13 @@ class TestAuthRequired(unittest.TestCase):
         r = self.client.post("/api/chat", json={"message": "hello"})
         self.assertEqual(r.status_code, 401)
 
+    def test_transcribe_requires_login(self):
+        r = self.client.post(
+            "/api/audio/transcribe",
+            files={"file": ("rec.m4a", b"fake-audio", "audio/m4a")},
+        )
+        self.assertEqual(r.status_code, 401)
+
     def test_chat_rejects_malformed_header(self):
         r = self.client.post(
             "/api/chat", json={"message": "hello"}, headers={"Authorization": "nope"}
@@ -70,6 +77,21 @@ class TestNotificationsOnlyToSelf(unittest.TestCase):
 
         self.assertEqual(r.status_code, 200)
         eq.assert_called_with("id", "user-A")  # looked up the caller, not victim-B
+
+
+class TestHealthIsCheap(unittest.TestCase):
+    """P0-7: the public /health endpoint must never call the AI provider."""
+
+    def test_health_makes_no_ai_call(self):
+        from app.services import ai_client
+
+        client = TestClient(app)
+        with patch.object(ai_client.ai_service.client.chat.completions, "create") as mock_create:
+            r = client.get("/health")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["status"], "healthy")
+        self.assertIn("ai_configured", r.json())
+        mock_create.assert_not_called()
 
 
 class TestCors(unittest.TestCase):
