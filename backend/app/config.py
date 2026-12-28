@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     STT_MODEL: str = os.getenv("STT_MODEL", "gemini-transcribe-1")
 
     # Minimum cosine similarity for a knowledge-base chunk to be used as context
-    RAG_MATCH_THRESHOLD: float = float(os.getenv("RAG_MATCH_THRESHOLD", "0.5"))
+    RAG_MATCH_THRESHOLD: float = float(os.getenv("RAG_MATCH_THRESHOLD", "0.6"))
 
     # --- Fallback provider: NVIDIA API Catalog (used if Gemini errors or is rate limited)
     NVIDIA_API_KEY: str = os.getenv("NVIDIA_API_KEY", "")
