@@ -17,7 +17,7 @@ interface Message {
   agent_used?: string;
 }
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://sakhiai.up.railway.app';
+import { API_URL } from '../services/api';
 
 const SUGGESTIONS = [
   "How to manage PCOS fatigue? ⚡",

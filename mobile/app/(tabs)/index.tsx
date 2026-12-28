@@ -8,7 +8,7 @@ import { useRouter } from 'expo-router';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://sakhiai.up.railway.app';
+import { API_URL } from '../../services/api';
 
 export default function DashboardScreen() {
   const { t } = useTranslation();

@@ -14,7 +14,7 @@ import axios from 'axios';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://sakhiai.up.railway.app';
+import { API_URL } from '../services/api';
 
 interface LabReport {
   id: string;

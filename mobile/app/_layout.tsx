@@ -9,6 +9,7 @@ import Constants from 'expo-constants';
 import 'react-native-reanimated';
 import { initI18n } from '../i18n';
 import { supabase } from '../services/supabase';
+import { API_URL } from '../services/api';
 import { Session } from '@supabase/supabase-js';
 import {
   registerForPushNotifications,
@@ -160,7 +161,6 @@ export default function RootLayout() {
   // One-time connectivity check on app start
   useEffect(() => {
     if (!authReady || !session) return;
-    const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://sakhiai.up.railway.app';
     fetch(API_URL, { method: 'HEAD' }).catch(() => {
       Alert.alert(
         'No Internet Connection 📡',
